@@ -1,0 +1,155 @@
+{
+	"name": "agent-auto-continue",
+	"displayName": "Agent Auto Continue",
+	"description": "Waits out Claude Code, Codex, and third-party LLM usage limits and automatically sends \"continue\" when the limit resets.",
+	"version": "0.3.1",
+	"publisher": "Johnnyease",
+	"license": "MIT",
+	"icon": "media/icon.png",
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/HiHuangYin/agent-auto-continue.git"
+	},
+	"homepage": "https://github.com/HiHuangYin/agent-auto-continue#readme",
+	"bugs": {
+		"url": "https://github.com/HiHuangYin/agent-auto-continue/issues"
+	},
+	"engines": {
+		"vscode": "^1.85.0"
+	},
+	"categories": [
+		"AI",
+		"Other"
+	],
+	"keywords": [
+		"claude code",
+		"codex",
+		"rate limit",
+		"usage limit",
+		"continue",
+		"resume"
+	],
+	"extensionKind": [
+		"workspace"
+	],
+	"main": "./src/extension.js",
+	"activationEvents": [
+		"onStartupFinished"
+	],
+	"contributes": {
+		"commands": [
+			{
+				"command": "autoContinue.install",
+				"title": "Agent Auto Continue: Install / Update Hooks"
+			},
+			{
+				"command": "autoContinue.remove",
+				"title": "Agent Auto Continue: Remove Hooks"
+			},
+			{
+				"command": "autoContinue.status",
+				"title": "Agent Auto Continue: Show Status"
+			}
+		],
+		"configuration": {
+			"title": "Agent Auto Continue",
+			"properties": {
+				"autoContinue.enabledTargets": {
+					"type": "array",
+					"items": {
+						"type": "string",
+						"enum": [
+							"claude-code",
+							"codex",
+							"acp-client"
+						]
+					},
+					"uniqueItems": true,
+					"default": [
+						"claude-code",
+						"codex",
+						"acp-client"
+					],
+					"description": "Which agent panels get the auto-continue hook. A target that is removed from this list has its hook removed on the next check."
+				},
+				"autoContinue.autoInstall": {
+					"type": "boolean",
+					"default": true,
+					"description": "Install or refresh the hooks automatically on startup, on window focus, and after target extension updates (Claude Code / Codex / ACP Client)."
+				},
+				"autoContinue.promptReload": {
+					"type": "boolean",
+					"default": false,
+					"description": "Show a 'Reload Window' notification popup when automatic sync updates an active extension's hook. When false (default), updates are pre-injected quietly and any pending reload is shown only in the status bar."
+				},
+				"autoContinue.defaultEnabled": {
+					"type": "boolean",
+					"default": true,
+					"description": "Whether a panel starts armed. The on/off pill inside each panel overrides this for that panel."
+				},
+				"autoContinue.message": {
+					"type": "string",
+					"default": "continue",
+					"description": "The message sent when the limit has reset."
+				},
+				"autoContinue.continueAfterTurn": {
+					"type": "boolean",
+					"default": false,
+					"description": "Default for the per-panel switch: when a reply finishes (the agent goes idle), send the message again automatically. Can be toggled per panel from the status pill."
+				},
+				"autoContinue.maxTurnContinues": {
+					"type": "number",
+					"default": 5,
+					"minimum": 0,
+					"maximum": 1000,
+					"description": "Safety cap: how many times in a row 'continue after each reply' may fire before it switches itself off. 0 = unlimited (still bounded by maxResumesPerDay)."
+				},
+				"autoContinue.resumeDelaySeconds": {
+					"type": "number",
+					"default": 90,
+					"minimum": 0,
+					"maximum": 3600,
+					"description": "Extra seconds to wait after the reported reset time before sending. The reset time is only shown to the minute, so keep this above 60 (a small random jitter is added on top)."
+				},
+				"autoContinue.fallbackWaitMinutes": {
+					"type": "number",
+					"default": 30,
+					"minimum": 1,
+					"maximum": 720,
+					"description": "How long to wait before trying when a limit notice does not contain a parseable reset time."
+				},
+				"autoContinue.maxAttemptsPerLimit": {
+					"type": "number",
+					"default": 6,
+					"minimum": 1,
+					"maximum": 50,
+					"description": "How many times in a row a limit notice may follow our own \"continue\" before giving up."
+				},
+				"autoContinue.maxResumesPerDay": {
+					"type": "number",
+					"default": 20,
+					"minimum": 0,
+					"description": "Safety cap on automatic sends per panel per day (0 = unlimited)."
+				},
+				"autoContinue.debug": {
+					"type": "boolean",
+					"default": false,
+					"description": "Log what the injected script sees to the webview console (Developer: Open Webview Developer Tools)."
+				},
+				"autoContinue.customNoticePatterns": {
+					"type": "array",
+					"items": {
+						"type": "string"
+					},
+					"default": [],
+					"description": "Custom regular expressions to match rate limit or quota exceeded notices for third-party LLMs (e.g. Doubao, DeepSeek, Kimi)."
+				}
+			}
+		}
+	},
+	"scripts": {
+		"test": "node --test",
+		"package": "npx --yes @vscode/vsce package",
+		"publish": "npx --yes @vscode/vsce publish"
+	}
+}

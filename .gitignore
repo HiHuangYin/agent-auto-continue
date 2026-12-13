@@ -1,0 +1,5 @@
+node_modules/
+*.vsix
+media/icon-raw.png
+.DS_Store
+*.log
