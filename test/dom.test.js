@@ -12,6 +12,7 @@ const path = require('path');
 
 const { buildBundle } = require('../src/bundle');
 const { TARGETS } = require('../src/targets');
+const { createEngine } = require('../webview/engine');
 
 const skip = JSDOM ? false : 'jsdom is not installed';
 const FAST = { poll: 10, noLayout: true };
@@ -202,6 +203,208 @@ test('Codex adapter: ignores inert composers and respects drafts', { skip }, () 
   window.close();
 });
 
+function codexTurn(t) {
+  const { window, document } = page(codexHtml(true));
+  t.after(() => window.close());
+  const { feed, input } = wireCodex(document, 'button-only');
+  const btn = document.querySelector('button.send');
+  const root = document.querySelector('[data-codex-composer-root]');
+  root.insertAdjacentHTML('afterbegin', '<div data-above-composer-conversation-id="thread-a"></div>');
+  const adapter = require('../webview/adapters/codex').create({ window, document, timing: FAST }, { stopLabels: ['Stop'] });
+  let time = Date.now();
+  const engine = createEngine({
+    adapter, storage: new Map(), now: () => time, config: { continueAfterTurn: true },
+  });
+  async function advance(seconds) {
+    for (let i = 0; i < seconds; i++) { time += 1000; await engine.tick(); }
+  }
+  function emit(method, params, origin = window.location.origin) {
+    const data = { type: 'mcp-notification', hostId: 'local', method, params };
+    window.dispatchEvent(new window.MessageEvent('message', { origin, data }));
+  }
+  function notify(status, id = 'turn-1', threadId = 'thread-a', origin) {
+    const method = status === 'inProgress' ? 'turn/started' : 'turn/completed';
+    emit(method, { threadId, turn: { id, status } }, origin);
+  }
+  // Codex may queue a submission without adding a message to the transcript yet.
+  const actions = [];
+  input.addEventListener('input', () => actions.push('input'));
+  input.addEventListener('keydown', (e) => { if (e.key === 'Enter') actions.push('enter'); });
+  btn.addEventListener('click', () => actions.push('click'));
+  return { adapter, engine, feed, input, btn, advance, notify, emit, actions };
+}
+
+test('Codex: a panel opened mid-turn waits for the turn, even after a reasoning item ends', { skip }, async (t) => {
+  const { adapter, feed, btn, advance, notify, emit } = codexTurn(t);
+  btn.setAttribute('aria-label', '停止');
+  await advance(12);
+  const params = { threadId: 'thread-a', turnId: 'turn-1', item: { type: 'reasoning', id: 'r' } };
+  emit('item/started', params);
+  await advance(8);
+  emit('item/completed', params);
+  btn.setAttribute('aria-label', '发送');
+  notify('completed', 'old-turn');
+  await advance(60);
+  assert.equal(feed.textContent, 'thread');
+  assert.equal(adapter.isBusy(), true);
+  notify('completed');
+  await advance(15);
+  assert.equal(feed.textContent, 'threadcontinue');
+});
+
+test('Codex: a late item cannot replace a known turn or reopen a cancelled one', { skip }, async (t) => {
+  const { adapter, feed, advance, notify, emit } = codexTurn(t);
+  await advance(12);
+  notify('inProgress');
+  await advance(8);
+  emit('item/started', { threadId: 'thread-a', turnId: 'old-turn', item: { type: 'commandExecution' } });
+  await advance(6);
+  notify('completed', 'old-turn');
+  await advance(15);
+  assert.equal(adapter.isBusy(), true);
+  notify('interrupted');
+  emit('item/completed', { threadId: 'thread-a', turnId: 'turn-1', item: { type: 'reasoning' } });
+  await advance(15);
+  assert.equal(adapter.probe().turnStatus, 'cancelled');
+  assert.equal(feed.textContent, 'thread');
+});
+
+test('Codex: waits through silent reasoning and UI changes for the matching successful turn', { skip }, async (t) => {
+  const { adapter, feed, btn, advance, notify } = codexTurn(t);
+  await advance(12);
+  notify('inProgress');
+  btn.setAttribute('aria-label', '停止');
+  feed.textContent = '正在检查';
+  await advance(60);
+  assert.equal(feed.textContent, '正在检查');
+  btn.setAttribute('aria-label', '发送');
+  notify('completed', 'turn-1', 'thread-b');
+  notify('completed', 'stale-turn');
+  notify('completed', 'turn-1', 'thread-a', 'https://another.test');
+  await advance(20);
+  assert.deepEqual(adapter.canSend(), { ok: false, reason: 'busy' });
+  assert.equal(feed.textContent, '正在检查');
+  notify('completed');
+  await advance(3);
+  assert.equal(feed.textContent, '正在检查');
+  await advance(10);
+  notify('completed');
+  await advance(20);
+  assert.equal(feed.textContent, '正在检查continue');
+});
+
+test('Codex: interrupted and failed turns stay stopped, and a new turn can still finish', { skip }, async (t) => {
+  const { feed, advance, notify } = codexTurn(t);
+  await advance(12);
+  for (const status of ['interrupted', 'failed']) {
+    notify('inProgress', status);
+    await advance(8);
+    notify(status, status);
+    await advance(20);
+    assert.equal(feed.textContent, 'thread');
+  }
+  notify('inProgress', 'new');
+  await advance(8);
+  notify('completed', 'new');
+  await advance(15);
+  assert.equal(feed.textContent, 'threadcontinue');
+});
+
+test('Codex: Stop changing to Send cannot queue anything without turn notifications', { skip }, async (t) => {
+  const { adapter, feed, btn, advance, actions } = codexTurn(t);
+  await advance(12);
+  btn.setAttribute('aria-label', '停止');
+  assert.equal(btn.disabled, true);
+  assert.equal(adapter.isBusy(), true);
+  assert.deepEqual(await adapter.send('continue'), { ok: false, reason: 'busy' });
+  await advance(20);
+  btn.hidden = true;
+  await advance(20);
+  assert.equal(adapter.isBusy(), null);
+  assert.equal(feed.textContent, 'thread');
+  btn.hidden = false;
+  btn.setAttribute('aria-label', '发送');
+  await advance(60);
+  assert.deepEqual(actions, []);
+  assert.equal(feed.textContent, 'thread');
+});
+
+test('Codex: no typing before a matching completion, including during a 60 second quiet interval', { skip }, async (t) => {
+  const { notify, btn, advance, actions, emit } = codexTurn(t);
+  await advance(12);
+  notify('inProgress');
+  btn.setAttribute('aria-label', '停止');
+  await advance(10);
+  btn.setAttribute('aria-label', '发送');
+  emit('thread/status/changed', { threadId: 'thread-a', status: { type: 'idle' } });
+  notify('completed', 'other');
+  await advance(60);
+  assert.deepEqual(actions, []);
+  notify('completed');
+  await advance(20);
+  assert.deepEqual(actions, ['input', 'click']);
+});
+
+test('Codex: never submit a queued action or use Enter when the send button changes after typing', { skip }, async (t) => {
+  const { notify, input, btn, advance, actions } = codexTurn(t);
+  await advance(12);
+  notify('inProgress');
+  await advance(10);
+  input.addEventListener('input', () => btn.setAttribute('aria-label', 'Queue message'));
+  notify('completed');
+  await advance(20);
+  assert.deepEqual(actions, ['input']);
+  assert.equal(input.textContent, '');
+});
+
+test('Codex: a new active status invalidates a pending send even when the next start is missed', { skip }, async (t) => {
+  const { notify, advance, actions, emit } = codexTurn(t);
+  await advance(12);
+  notify('inProgress');
+  await advance(8);
+  notify('completed');
+  await advance(2);
+  emit('thread/status/changed', { threadId: 'thread-a', status: { type: 'active' } });
+  await advance(60);
+  emit('thread/status/changed', { threadId: 'thread-a', status: { type: 'idle' } });
+  await advance(12);
+  assert.deepEqual(actions, []);
+});
+
+test('Codex: a reappearing Stop cancels an armed send so a stale completion cannot queue it', { skip }, async (t) => {
+  const { notify, advance, actions, btn } = codexTurn(t);
+  await advance(12);
+  notify('inProgress');
+  await advance(8);
+  notify('completed');
+  await advance(2);
+  btn.setAttribute('aria-label', 'Stop');
+  await advance(5);
+  btn.setAttribute('aria-label', 'Send');
+  await advance(60);
+  assert.deepEqual(actions, []);
+});
+
+test('Codex: a turn starting as the draft appears prevents both clicking and Enter', { skip }, async (t) => {
+  const { notify, advance, actions, input } = codexTurn(t);
+  await advance(12);
+  notify('inProgress');
+  await advance(8);
+  input.addEventListener('input', () => notify('inProgress', 'next-turn'), { once: true });
+  notify('completed');
+  await advance(15);
+  assert.deepEqual(actions, ['input']);
+  assert.equal(input.textContent, '');
+});
+
+test('Codex: never clicks Stop or queues a message if work starts during insertion', { skip }, async (t) => {
+  const { adapter, input, feed, btn } = codexTurn(t);
+  input.addEventListener('input', () => btn.setAttribute('aria-label', '排队'));
+  assert.deepEqual(await adapter.send('continue'), { ok: false, reason: 'busy' });
+  assert.equal(feed.textContent, 'thread');
+  assert.equal(input.textContent, '');
+});
+
 for (const target of TARGETS) {
   test(`${target.label}: the injected bundle boots, shows the pill and sends after a simulated limit`, { skip }, async () => {
     const html = target.id === 'claude-code' ? CLAUDE_HTML : target.id === 'acp-client' ? ACP_HTML : codexHtml(true);
@@ -273,11 +476,19 @@ for (const target of TARGETS) {
 test('Codex: diagnostics report what the script sees', { skip }, async () => {
   const { window, document } = page(codexHtml(true));
   wireCodex(document, 'button-only');
-  window.eval(buildBundle(path.join(__dirname, '..'), TARGETS.find((t) => t.id === 'codex'), { message: 'continue', defaultEnabled: true }));
+  const { version } = require('../package.json');
+  window.eval(buildBundle(path.join(__dirname, '..'), TARGETS.find((t) => t.id === 'codex'), { message: 'continue', defaultEnabled: true, version }));
   const api = window.__agentAutoContinue;
   try {
     document.querySelector('#thread').insertAdjacentHTML('beforeend', '<p>你已达到使用上限。请稍后再试。</p>');
+    api.engine.setAfterTurn(true);
     const d = api.diagnostics();
+    const shadow = api.ui.host.shadowRoot;
+    const pill = shadow.querySelector('.pill');
+    for (const type of ['pointerdown', 'pointerup']) pill.dispatchEvent(new window.Event(type));
+    assert.ok(shadow.querySelector('.menu').textContent.includes('v' + version));
+    assert.match(shadow.querySelector('.turn-status').textContent, /Current thread unavailable/);
+    assert.equal(d.version, version);
     assert.equal(d.target, 'codex');
     assert.equal(d.notices.length, 1);
     assert.equal(d.language.html, 'zh-CN');

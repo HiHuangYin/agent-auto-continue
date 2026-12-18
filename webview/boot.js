@@ -29,6 +29,8 @@ function start(config, adapterModule, env) {
     doc,
     win,
     storage,
+    version: config.version,
+    turnStatus: adapter.readTurn ? () => adapter.readTurn().status : null,
     message: () => config.message,
     getView: engine.view,
     actions: {
@@ -109,7 +111,14 @@ function start(config, adapterModule, env) {
     scan: () => (adapter.findNotices
       ? adapter.findNotices(adapter.readText() || '', { now: Date.now() })
       : parser.findNotices(adapter.readText() || '', adapter.noticePatterns, { requireReset: adapter.requireReset })),
-    stop: () => { win.clearInterval(tickTimer); win.clearInterval(renderTimer); if (observer) observer.disconnect(); ui.destroy(); delete win.__agentAutoContinue; },
+    stop: () => {
+      win.clearInterval(tickTimer);
+      win.clearInterval(renderTimer);
+      if (observer) observer.disconnect();
+      if (adapter.dispose) adapter.dispose();
+      ui.destroy();
+      delete win.__agentAutoContinue;
+    },
   };
   win.__agentAutoContinue = api;
   log('started', { target: adapter.id, enabled: engine.isEnabled() });

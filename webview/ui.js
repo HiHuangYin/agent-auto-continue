@@ -27,6 +27,14 @@ const STRINGS = {
     sentTurn: 'Sent continue after the reply',
     turncap: 'Reply-continue cap reached, switched off',
     turnTag: 'after reply',
+    turnStatus: {
+      'no-turn': 'Waiting for a turn notification',
+      'no-thread': 'Current thread unavailable',
+      active: 'Thread active',
+      inProgress: 'Turn in progress',
+      completed: 'Turn completion confirmed',
+      cancelled: 'Turn interrupted or failed',
+    },
     copied: 'Diagnostics copied',
     title: 'Agent Auto Continue',
     cardWaitingTitle: 'Armed & waiting for reset',
@@ -63,6 +71,14 @@ const STRINGS = {
     sentTurn: '回复结束，已发送继续',
     turncap: '已达回复后继续的次数上限，已自动关闭',
     turnTag: '回复后',
+    turnStatus: {
+      'no-turn': '等待轮次通知',
+      'no-thread': '未识别当前会话',
+      active: '会话正在运行',
+      inProgress: '本轮任务进行中',
+      completed: '已确认本轮完成',
+      cancelled: '本轮已中断或失败',
+    },
     copied: '诊断信息已复制',
     title: 'Agent Auto Continue',
     cardWaitingTitle: '已锁定限额，倒计时中',
@@ -188,6 +204,12 @@ function createUi(o) {
       cardDetail.textContent = S.cardIdleDesc + (v.afterTurn ? ' (' + S.turnTag + ')' : '');
     }
     card.appendChild(cardDetail);
+    if (o.turnStatus && v.enabled && v.afterTurn) {
+      const state = doc.createElement('div');
+      state.className = 'card-detail turn-status';
+      state.textContent = 'Codex · ' + (S.turnStatus[o.turnStatus()] || S.turnStatus['no-thread']);
+      card.appendChild(state);
+    }
 
     if (v.raw) {
       const noticeBox = doc.createElement('div');
@@ -209,7 +231,8 @@ function createUi(o) {
       menu.appendChild(item(v.afterTurn ? S.menuTurnOff(v.turnRuns, v.turnMax) : S.menuTurnOn, o.actions.toggleAfterTurn));
       menu.appendChild(item(S.menuSend(o.message()), o.actions.sendNow));
     }
-    menu.appendChild(item(S.menuDiag, () => { o.actions.diagnostics(); flash(S.copied); }));
+    const diagLabel = o.version ? S.menuDiag + ' · v' + o.version : S.menuDiag;
+    menu.appendChild(item(diagLabel, () => { o.actions.diagnostics(); flash(S.copied); }));
     wrap.appendChild(menu);
   }
 
@@ -261,6 +284,8 @@ function createUi(o) {
 
   function render() {
     if (!host.isConnected && doc.body) doc.body.appendChild(host);
+    const state = menu && menu.querySelector('.turn-status');
+    if (state) state.textContent = 'Codex · ' + (S.turnStatus[o.turnStatus()] || S.turnStatus['no-thread']);
     const v = o.getView();
     lastView = v;
     const text = label(v);

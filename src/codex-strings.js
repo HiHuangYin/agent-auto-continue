@@ -55,13 +55,16 @@ function extractUsageLimitTemplates(installDir) {
   return out;
 }
 
-const STOP_KEY = /"composer\.submitButtonTooltip\.stop":`((?:[^`\\]|\\.)*)`/;
+const BUTTON_KEY = /"composer\.submitButtonTooltip\.(stop|send|queue|steer)":([`"])(.{1,80}?)\2/g;
 
-/** The localized "Stop" labels of the composer's submit button (it turns into Stop while a turn runs). */
-function extractStopLabels(installDir) {
-  const key = installDir + '#stop';
+/** Older builds ship named locale files. The webview also has defaults for missing bundles. */
+function extractComposerLabels(installDir) {
+  const key = installDir + '#composer';
   if (cache.has(key)) return cache.get(key);
-  const labels = new Set(['Stop']);
+  const stop = new Set(['Stop']);
+  const send = new Set(['Send']);
+  const followUp = new Set(['Queue', 'Steer']);
+  const buttons = { stop, send, queue: followUp, steer: followUp };
   const assets = path.join(installDir, 'webview', 'assets');
   let names = [];
   try { names = fs.readdirSync(assets); } catch (e) { names = []; }
@@ -69,12 +72,13 @@ function extractStopLabels(installDir) {
     if (!LOCALE_FILE.test(name)) continue;
     let src;
     try { src = fs.readFileSync(path.join(assets, name), 'utf8'); } catch (e) { continue; }
-    const m = STOP_KEY.exec(src);
-    if (m && m[1].length < 40) labels.add(m[1]);
+    for (const m of src.matchAll(BUTTON_KEY)) buttons[m[1]].add(m[3]);
   }
-  const out = Array.from(labels);
-  if (out.length > 1) cache.set(key, out);
+  const out = { stopLabels: [...stop], sendLabels: [...send], followUpLabels: [...followUp] };
+  if (stop.size > 1 || send.size > 1) cache.set(key, out);
   return out;
 }
 
-module.exports = { extractUsageLimitTemplates, extractStopLabels };
+function extractStopLabels(installDir) { return extractComposerLabels(installDir).stopLabels; }
+
+module.exports = { extractUsageLimitTemplates, extractComposerLabels, extractStopLabels };

@@ -374,3 +374,42 @@ test('continue-after-reply: transcript growth alone counts as busy when there is
   await env.advance(20 * SEC);
   assert.deepEqual(env.world.sent, ['continue']);
 });
+
+test('Codex: a quiet transcript and unknown controls cannot end a turn', async () => {
+  const env = setup({ adapterBase: codex, config: { continueAfterTurn: true } });
+  env.adapter.readTurn = () => ({ key: 'thread', busy: env.world.busy });
+  await settleBaseline(env);
+  env.world.text += 'I will check the project.';
+  await env.advance(30 * SEC);
+  assert.deepEqual(env.world.sent, [], 'transcript changes alone cannot start a turn');
+  env.world.busy = true;
+  await env.advance(10 * SEC);
+  env.world.busy = null;
+  await env.advance(120 * SEC);
+  assert.deepEqual(env.world.sent, [], 'losing Stop is not proof of completion');
+  env.world.busy = false;
+  await env.advance(3 * SEC);
+  env.world.busy = true;
+  await env.advance(20 * SEC);
+  assert.deepEqual(env.world.sent, [], 'a resumed turn cancels the idle timer');
+  env.world.busy = false;
+  env.world.text += 'Done.';
+  await env.advance(5 * SEC);
+  assert.deepEqual(env.world.sent, [], 'allow trailing output to settle');
+  await env.advance(30 * SEC);
+  assert.deepEqual(env.world.sent, ['continue'], 'own echo cannot restart the cycle');
+});
+
+test('Codex: an idle panel cannot inherit a continuation from another conversation', async () => {
+  const env = setup({ adapterBase: codex, config: { continueAfterTurn: true } });
+  let key = 'thread-a';
+  env.adapter.readTurn = () => ({ key, busy: env.world.busy });
+  await settleBaseline(env);
+  env.world.busy = true;
+  await env.advance(10 * SEC);
+  env.world.busy = false;
+  await env.advance(2 * SEC);
+  key = 'thread-b';
+  await env.advance(30 * SEC);
+  assert.deepEqual(env.world.sent, []);
+});

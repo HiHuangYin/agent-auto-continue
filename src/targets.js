@@ -27,7 +27,7 @@ const TARGETS = [
     // Settings derived from the installed copy (Codex renders its own, localised limit messages).
     prepare: (installDir) => {
       const strings = require('./codex-strings');
-      return { noticeTemplates: strings.extractUsageLimitTemplates(installDir), stopLabels: strings.extractStopLabels(installDir) };
+      return { noticeTemplates: strings.extractUsageLimitTemplates(installDir), ...strings.extractComposerLabels(installDir) };
     },
   },
   {

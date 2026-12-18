@@ -5,7 +5,7 @@ const assert = require('node:assert/strict');
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
-const { extractUsageLimitTemplates } = require('../src/codex-strings');
+const { extractUsageLimitTemplates, extractComposerLabels } = require('../src/codex-strings');
 
 function fakeCodex(files) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'aac-cx-'));
@@ -33,4 +33,14 @@ test('reads the localised templates and the English defaults from the installed 
 test('an install without the strings gives an empty result instead of failing', () => {
   assert.deepEqual(extractUsageLimitTemplates(fakeCodex({})), {});
   assert.deepEqual(extractUsageLimitTemplates(path.join(os.tmpdir(), 'does-not-exist-aac')), {});
+});
+
+test('keeps localized Stop, Send and mid-turn actions separate', () => {
+  const labels = extractComposerLabels(fakeCodex({
+    'de-DE-655320925615.js': '{"composer.submitButtonTooltip.stop":`Stoppen`,"composer.submitButtonTooltip.send":`Senden`}',
+    'fr-FR-0123456789ab.js': '{"composer.submitButtonTooltip.queue":"Mettre en file","composer.submitButtonTooltip.steer":"Réorienter"}',
+  }));
+  assert.deepEqual(labels.stopLabels, ['Stop', 'Stoppen']);
+  assert.deepEqual(labels.sendLabels, ['Send', 'Senden']);
+  assert.deepEqual(labels.followUpLabels, ['Queue', 'Steer', 'Mettre en file', 'Réorienter']);
 });

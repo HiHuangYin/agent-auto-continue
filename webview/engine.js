@@ -27,7 +27,7 @@ const DEFAULTS = {
   noteMs: 60000,
   continueAfterTurn: false,
   maxTurnContinues: 5,
-  quietMs: 6000,       // transcript unchanged this long = not streaming any more
+  quietMs: 6000,       // allow streaming text to settle
   turnMinBusyMs: 3000, // a turn must have run at least this long to count
   turnIdleMs: 4000,    // and the panel must then stay idle this long before we continue
   debug: false,
@@ -41,8 +41,9 @@ const DEFAULTS = {
  *   noticePatterns: RegExp[], requireReset: boolean,   // regex-based detection, or instead:
  *   findNotices(text, { now }): Notice[],               // adapter-specific detection
  *   readText(): string | null,
+ *   readTurn?(): { key, busy: boolean | null }, // explicit signals only, null means unknown
  *   canSend(): { ok, reason? },
- *   send(text): Promise<{ ok, reason? }>,
+ *   send(text, { afterTurn, key }?): Promise<{ ok, reason? }>,
  * }
  *
  * Safety model: we only act on a limit notice that is (a) the last thing in the transcript and
@@ -90,6 +91,7 @@ function createEngine(opts) {
   let idleSince = 0;
   let muteQuietUntil = 0; // our own message showing up in the transcript is not agent activity
   let turnArmed = false; // a busy stretch finished and has not been answered yet
+  let turnKey = null;
 
   function load() {
     let s = null;
@@ -140,10 +142,24 @@ function createEngine(opts) {
     trackBusy(t);
   }
 
-  // Busy = the adapter says so (Stop button) or the transcript is still changing.
   function trackBusy(t) {
-    const flag = adapter.isBusy ? adapter.isBusy() : null;
-    const busy = flag === true || (t >= muteQuietUntil && t - tailChangedAt < cfg.quietMs);
+    let busy;
+    if (adapter.readTurn) {
+      // A quiet transcript is common during reasoning and tool calls. Only a confirmed
+      // running -> idle transition in the same turn/composer may arm a continuation.
+      const turn = adapter.readTurn();
+      if (turn.key !== turnKey) {
+        turnKey = turn.key;
+        busySince = idleSince = 0;
+        turnArmed = false;
+      }
+      busy = turn.busy;
+      if (busy == null) { idleSince = 0; turnArmed = false; return; }
+      if (busy) turnArmed = false;
+    } else {
+      const flag = adapter.isBusy ? adapter.isBusy() : null;
+      busy = flag === true || (t >= muteQuietUntil && t - tailChangedAt < cfg.quietMs);
+    }
     if (busy) {
       if (!busySince) busySince = t;
       idleSince = 0;
@@ -297,6 +313,7 @@ function createEngine(opts) {
     if (phase !== 'live') { turnArmed = false; return; }
     if (!turnArmed || !afterTurnOn() || !lastScan.ready) return;
     if (busySince || !idleSince || t - idleSince < cfg.turnIdleMs) return;
+    if (adapter.readTurn && t - tailChangedAt < cfg.quietMs) return;
     // A limit notice ends the turn too; the limit flow (wait for the reset) owns that case.
     if (lastScan.notice) { turnArmed = false; return; }
     if (cfg.maxResumesPerDay > 0 && dailyCount(t) >= cfg.maxResumesPerDay) { turnArmed = false; setNote('capped', t); return; }
@@ -316,7 +333,12 @@ function createEngine(opts) {
     sending = true;
     log('send-turn', { runs: persisted.turnRuns + 1 });
     let res;
-    try { res = await adapter.send(cfg.message); } catch (e) { res = { ok: false, reason: String(e && e.message || e) }; }
+    try {
+      res = await adapter.send(cfg.message, {
+        afterTurn: true, key: turnKey,
+        stillEnabled: () => isEnabled() && afterTurnOn() && !persisted.pending,
+      });
+    } catch (e) { res = { ok: false, reason: String(e && e.message || e) }; }
     sending = false;
     const t2 = now();
     muteQuietUntil = t2 + cfg.quietMs;

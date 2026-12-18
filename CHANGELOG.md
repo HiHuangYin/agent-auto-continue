@@ -2,6 +2,26 @@
 
 All notable changes to **Agent Auto Continue** are documented in this file.
 
+## [0.3.4] - 2026-12-18
+
+### Fixed
+- Codex requires a matching successful turn completion before typing an automatic reply. A quiet transcript, an idle thread, or a Stop button changing back to Send cannot trigger it.
+- Recheck the turn and the Send button immediately before one click. Disable Enter retries and generic button detection for Codex automatic replies to prevent queued messages.
+- Show Codex turn status in the menu when **Continue after each reply** is on.
+
+## [0.3.3] - 2026-12-18
+
+### Fixed
+- After a mid-turn panel reload, Codex can recover the current turn ID from reasoning or tool events. A single step finishing cannot trigger a continuation.
+- The diagnostics menu entry shows the version of the script running in the panel, so users can verify that a hook update has loaded.
+
+## [0.3.2] - 2026-12-18
+
+### Fixed
+- Codex now waits for a successful completion of the same thread and turn. Long pauses during reasoning or tool calls no longer trigger **Continue after each reply**.
+- When turn notifications are unavailable, Codex requires a visible Stop control followed by an idle composer. Chinese controls work even when the installed build lacks named locale files.
+- Recheck the active composer and busy state before submission to avoid clicking Stop, queuing a follow-up, or submitting a user edit.
+
 ## [0.3.1] - 2026-12-02
 
 ### Added

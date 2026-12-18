@@ -16,6 +16,7 @@ Automatically waits out usage and rate limits in **Claude Code** (`anthropic.cla
 - **Smart reset-time parsing**: Understands clock times with IANA timezones (`1:20am (Asia/Shanghai)`), 12/24-hour times, dated resets (`Sep 29th, 2026 2:19 AM`), numeric ISO timestamps with offsets (`2026-11-28 23:59:59 +0800 CST`), relative durations (`in 3 hours 20 minutes`), Chinese date/duration notices, and localized Codex templates extracted directly from your installed Codex bundle.
 - **Third-party LLM & 429 support**: Built-in patterns for 429 rate limits and quota notices (e.g. Doubao, DeepSeek, Kimi) plus customizable `autoContinue.customNoticePatterns`.
 - **Continue after each reply (optional)**: Per-panel toggle (off by default) to automatically send `continue` after an agent finishes a turn and stays idle, protected by a configurable turn cap.
+  - In Codex, this mode requires a successful completion notification matching the current thread and turn. During pauses, Codex may accept messages into its queue. To prevent premature submissions, the plugin waits for confirmation before typing, then checks the turn again and clicks only a recognized Send button. It skips the automatic reply if it cannot confirm the turn or button. Open the panel menu to check the current turn status.
 - **Quiet background pre-injection**: Watches target extension directories and pre-injects newly downloaded updates in the background before your next window reload—no repetitive "Reload Window" popups.
 - **Safe coexistence**: Uses two-sided marker blocks (`>>>` / `<<<`), modifies only its own block, creates a `*.agent-auto-continue-backup` file before the first edit, and cleanly coexists with other panel injectors.
 
@@ -49,6 +50,7 @@ Because VS Code does not expose a public API for one extension to read or submit
    - `Auto-continue: on` — Monitoring and ready.
    - `Continue at 02:21 (in 1h 02m)` — Waiting for the usage limit reset.
    - Click the pill to toggle on/off, arm an existing notice, continue immediately, toggle **Continue after each reply**, run a 10s test countdown, or copy diagnostics.
+   - After an update, check the version beside **Copy diagnostics**. If it is missing or out of date, reopen the panel or run `Developer: Reload Window` after the hooks have updated.
 4. Click `Auto-Continue` in the VS Code status bar (or run `Agent Auto Continue: Show Status`) to inspect hook status, manually refresh/remove hooks, or open settings.
 
 ### Configuration
@@ -100,6 +102,7 @@ Automated resuming interacts with third-party AI coding extensions whose DOM str
 - **精准解析重置时间**：支持带 IANA 时区的时刻（如 `1:20am (Asia/Shanghai)`）、12/24 小时制、完整日期（`Sep 29th, 2026 2:19 AM`）、带时区偏移的 ISO 时间（`2026-11-28 23:59:59 +0800 CST`）、相对时长（`in 3 hours 20 minutes` / `在 10 分钟后`）、中文日期格式，以及直接从本地已安装 Codex 扩展包中提取的多语言提示模板。
 - **兼容第三方大模型与 429 报错**：内置常见 429 / 配额耗尽中英文提示匹配（支持豆包、DeepSeek、Kimi 等），并可通过 `autoContinue.customNoticePatterns` 添加自定义正则。
 - **回复结束后自动继续（可选）**：每个面板可独立开关（默认关闭），在智能体完成一轮回复并空闲数秒后自动发送 `continue`，受连续次数上限保护。
+  - Codex 在思考期间仍可能接受排队消息。插件只有在收到当前会话、当前轮次的成功完成通知后才会填写消息，提交前再次核对轮次，且只点击明确识别的“发送”按钮。无法确认轮次或识别发送按钮时跳过本次续发。打开面板菜单可查看轮次状态。
 - **后台静默预注入**：实时监听扩展目录，当目标扩展在后台自动更新解压新版本时提前完成静默预注入，下次重开或重载窗口直接生效，告别反复弹窗打扰。
 - **安全共存与一键还原**：注入代码由双向标记（`>>>` / `<<<`）包裹，仅维护自身区块，可与其他面板增强扩展和平共存；首次修改前自动生成 `*.agent-auto-continue-backup` 备份，随时可通过命令 **`Agent Auto Continue: Remove Hooks`** 一键完整还原。
 
@@ -132,6 +135,7 @@ VS Code 官方并未提供让第三方扩展直接向其他扩展 Webview 面板
    - `自动继续：开（监控中）` — 已就绪，无需额外操作。
    - `02:21 自动继续（还有 1h 02m）` — 正在等待限额重置。
    - 点击药丸可开关监控、手动触发等待、立即继续、开启/关闭“每条回复结束后也自动继续”、运行 10 秒模拟倒计时或复制诊断信息。
+   - 更新后可以在“复制诊断信息”旁查看当前面板实际加载的版本。如果没有版本号或仍显示旧版，等挂钩更新后重新打开面板，或执行 `Developer: Reload Window`。
 4. 点击 VS Code 右下角状态栏的 `Auto-Continue` 可查看各目标挂钩状态、手动刷新/移除 Hook 或打开设置。
 
 ### 配置项一览

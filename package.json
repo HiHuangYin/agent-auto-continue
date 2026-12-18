@@ -2,7 +2,7 @@
 	"name": "agent-auto-continue",
 	"displayName": "Agent Auto Continue",
 	"description": "Waits out Claude Code, Codex, and third-party LLM usage limits and automatically sends \"continue\" when the limit resets.",
-	"version": "0.3.1",
+	"version": "0.3.4",
 	"publisher": "Johnnyease",
 	"license": "MIT",
 	"icon": "media/icon.png",
